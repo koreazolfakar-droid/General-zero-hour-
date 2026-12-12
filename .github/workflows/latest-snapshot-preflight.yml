@@ -1,0 +1,48 @@
+name: Latest Snapshot Migration Preflight
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/latest-snapshot-preflight.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-latest-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check available runner capacity
+        run: |
+          df -h
+          echo "Runner disk capacity recorded for migration planning."
+
+      - name: Fetch only the latest source tree metadata
+        env:
+          SOURCE_REPO: koreazolfakar-droid/GeneralsZH-Android-Port
+          SOURCE_BRANCH: ota/android-frame-pacing-20261207
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --filter=blob:none --no-checkout \
+            --single-branch --branch "$SOURCE_BRANCH" \
+            "https://github.com/$SOURCE_REPO.git" source
+          cd source
+          echo "## Source snapshot" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Repository: $SOURCE_REPO" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Branch: $SOURCE_BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit date: $(git show -s --format=%cI HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          git ls-tree -r -l HEAD > /tmp/tree.txt
+          FILE_COUNT=$(wc -l < /tmp/tree.txt)
+          TOTAL_BYTES=$(awk '{ if ($4 ~ /^[0-9]+$/) total += $4 } END { print total+0 }' /tmp/tree.txt)
+          printf '%s\n' "- Tracked files: $FILE_COUNT" "- Git blob bytes in latest tree: $TOTAL_BYTES" >> "$GITHUB_STEP_SUMMARY"
+          if git cat-file -e HEAD:.gitattributes 2>/dev/null; then
+            echo "- Git LFS attributes: present (requires separate LFS object validation)" >> "$GITHUB_STEP_SUMMARY"
+            git show HEAD:.gitattributes >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Git LFS attributes: no root .gitattributes file" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "No source files were copied and no production/OTA settings were changed." >> "$GITHUB_STEP_SUMMARY"
